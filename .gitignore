@@ -1,0 +1,14 @@
+out/
+*.class
+*.jar
+
+# IDEA 个人/临时文件（不上传）
+.idea/workspace.xml
+.idea/shelf/
+.idea/httpRequests/
+.idea/.idea/
+.idea.zip
+
+# 系统文件
+.DS_Store
+Thumbs.db
