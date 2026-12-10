@@ -30,10 +30,14 @@ src/main/java/edu/sustech/xiangqi/
 │   ├── Board.java               # 棋盘、走法校验、将军/终局、历史、快照恢复
 │   ├── MoveRecord.java          # 单步走棋记录
 │   ├── GameSnapshot.java        # 存档快照（文本序列化与校验）
+│   ├── ChessManual.java         # 棋谱解析与导入
 │   └── *Piece.java              # 七类棋子走法
 └── view/                        # 成员 B：Swing 界面
     ├── BoardPanel.java
-    └── ChessFrame.java
+    └── ChessFrame.java           # 含「导入棋谱」按钮
+manual/                          # 示例棋谱
+├── example-chinese.txt          # 中文记谱
+└── example-iccs.txt             # 坐标格式（同一局）
 ```
 
 ## 坐标约定
@@ -84,11 +88,40 @@ boolean ok = board.restore(loaded);           // 校验并恢复，非法数据�
 
 `GameSnapshot` 含盘面、回合、完整历史、将军状态、结果与原因。`restore()` 会从开局重放历史做一致性校验，防止篡改或损坏的存档破坏棋局。
 
+### 棋谱导入
+
+`ChessManual.importTo(board, text)`：把棋谱文本逐步重放到临时棋盘，**全部合法才一次性替换当前局面**；任何一步出错，当前对局保持不变，返回值里带出错步数与原因。
+
+支持四类文本，前两类可在同一份棋谱里混用：
+
+| 格式 | 示例 | 说明 |
+| --- | --- | --- |
+| 中文记谱 | `炮二平五 马8进7 前炮进四` | 红方汉字数字、黑方阿拉伯数字；支持「前 / 后」标记 |
+| ICCS 风格坐标 | `h7e7 h0g2` | 列 `a`~`i` = 0~8 列，**行号直接是本项目的 `row` 0~9**（不是 ICCS 标准行序） |
+| 项目内部坐标 | `7,7-7,4` / `(7,7)->(7,4)` | 调试用 |
+| 存档文本 | `GameSnapshot.toText()` 的输出 | 整份文件必须是存档，直接走 `restore()` |
+
+文本里允许：回合序号（`1.` / `1．`）、结果标记（`1-0` / `0-1` / `*`）、`#` `//` `;` 行注释、`{...}` 段注释、PGN 头信息行、空行。界面按 UTF-8 读取，检测到乱码时自动按 GBK 重试。
+
+**界面操作**：运行程序后点棋盘左上角「导入棋谱」按钮，选择 `.txt` 棋谱文件即可。成功提示导入步数，失败提示第几步出错，且棋局保持原样。
+
+**代码调用**：
+
+```java
+String text = Files.readString(path, StandardCharsets.UTF_8);
+ChessManual.ImportResult r = ChessManual.importTo(board, text);
+if (!r.isSuccess()) { /* r.getMessage() 是出错原因，board 未变 */ }
+```
+
+`ImportResult` 提供 `isSuccess()` / `getMoveCount()` / `getMessage()` / `getMoves()`。
+
+**示例棋谱**：`manual/example-chinese.txt` 与 `manual/example-iccs.txt` 是同一局开局（中炮对屏风马），导入后盘面完全一致，可用来验证两种格式。
+
 ## 成员 B 待实现
 
 - `AccountService`：注册 / 登录 / 游客模式 / 密码校验 / 重启后仍可登录
 - `SaveRepository`：档位读写、用户归属、损坏文件不崩溃
-- `ChessFrame`：菜单、状态栏、认输 / 提和对话框
+- `ChessFrame`：菜单、状态栏、认输 / 提和对话框（已加入「导入棋谱」按钮）
 - `ChessController`：重开、状态刷新、选中清理
 
 ## Git 协作约定
