@@ -31,10 +31,11 @@ src/main/java/edu/sustech/xiangqi/
 │   ├── MoveRecord.java          # 单步走棋记录
 │   ├── GameSnapshot.java        # 存档快照（文本序列化与校验）
 │   ├── ChessManual.java         # 棋谱解析与导入
+│   ├── AiPlayer.java            # 人机对战电脑棋手
 │   └── *Piece.java              # 七类棋子走法
 └── view/                        # 成员 B：Swing 界面
     ├── BoardPanel.java
-    └── ChessFrame.java           # 含「导入棋谱」按钮
+    └── ChessFrame.java           # 含「导入棋谱」与「人机对战」按钮
 manual/                          # 示例棋谱
 ├── example-chinese.txt          # 中文记谱
 └── example-iccs.txt             # 坐标格式（同一局）
@@ -59,6 +60,8 @@ manual/                          # 示例棋谱
 | `Piece getPieceAt(int row, int col)` | 取该位置棋子，空格返回 `null` |
 | `boolean isRedTurn()` | 当前是否红方走 |
 | `boolean isInCheck(boolean red)` | 该方是否被将军 |
+| `List<int[]> getLegalMoves(boolean red)` | 列出该方全部合法走法，每项为 `[fr, fc, tr, tc]` |
+| `Board copyForSearch()` | 生成只含棋子与回合的轻量副本，供走法模拟，不影响原棋盘 |
 
 ### 终局与历史
 
@@ -116,6 +119,38 @@ if (!r.isSuccess()) { /* r.getMessage() 是出错原因，board 未变 */ }
 `ImportResult` 提供 `isSuccess()` / `getMoveCount()` / `getMessage()` / `getMoves()`。
 
 **示例棋谱**：`manual/example-chinese.txt` 与 `manual/example-iccs.txt` 是同一局开局（中炮对屏风马），导入后盘面完全一致，可用来验证两种格式。
+
+## 人机对战
+
+点棋盘右侧「人机对战：关」切换成「开」：**玩家执红先行，电脑执黑自动应手**。按钮下方标签会显示「轮到你走（红）」「电脑思考中...」或终局原因；再点一次关闭，恢复双方都能操作。
+
+### 难度设置
+
+按钮下方的「难度」下拉框可选三档，决定是否向前看几层、以及选点时加多少随机扰动：
+
+| 难度 | 搜索层数 | 随机扰动 | 开局选点耗时（实测） |
+| --- | --- | --- | --- |
+| 简单 | 1 | 0~400 | ~2ms |
+| 普通（默认） | 2 | 0~5 | ~20ms |
+| 困难 | 3 | 无 | ~350ms |
+
+层数越多越能算到对手的应手，扰动越大越会「随手」，因此棋力依次增强。难度**下一次电脑走棋时生效**；思考期间下拉框、开关和「导入棋谱」都暂时禁用，避免中途改动盘面。自测中「普通」对「简单」六局全胜，难度区分明显。
+
+### 实现
+
+放在 `model/AiPlayer.java`：按子力估值（车 900 / 炮 450 / 马 400 / 士象 200 / 兵卒 100，过河兵卒 +60，将帅 10000），做 negamax 搜索取最优。候选走法全部来自 `Board.getLegalMoves()`，所以不会走出送将、将帅照面或违规走法；搜索在 `copyForSearch()` 的副本上进行，**不改变真实棋局**。计算放在后台线程 `xiangqi-ai`，不卡 Swing 界面。
+
+```java
+int[] move = AiPlayer.chooseMove(board, false);                          // 默认「普通」
+int[] move2 = AiPlayer.chooseMove(board, false, AiPlayer.Difficulty.HARD); // 指定难度
+if (move != null) {
+    board.tryMove(move[0], move[1], move[2], move[3]);
+}
+```
+
+`chooseMove` 返回 `[fr, fc, tr, tc]`，无合法走法（将死/困毙）时返回 `null`；传 `null` 难度等同「普通」。
+
+与棋谱导入配合：导入后若轮到黑方且人机已开启，电脑会自动接着走。
 
 ## 成员 B 待实现
 

@@ -17,10 +17,24 @@ public class ChessController extends MouseAdapter {
     // 默认 -1 没有选中任何棋子
     private int selectedRow = -1;
     private int selectedCol = -1;
+    // null 表示双方都能操作；非 null 表示只允许玩家操作该颜色（人机对战）
+    private Boolean humanRed = null;
+    private Runnable afterMove = null;
 
     public ChessController(Board board, BoardPanel boardPanel) {
         this.board = board;
         this.boardPanel = boardPanel;
+    }
+
+    /** 人机对战时限制玩家只能走指定颜色；传 null 恢复双方可操作。 */
+    public void setHumanSide(Boolean red) {
+        humanRed = red;
+        clearSelection();
+    }
+
+    /** 玩家成功走棋后的回调，用来触发电脑应手。 */
+    public void setAfterMove(Runnable callback) {
+        afterMove = callback;
     }
 
     @Override
@@ -36,6 +50,9 @@ public class ChessController extends MouseAdapter {
     }
 
     private void handleClick(int row, int col) {
+        if (humanRed != null && board.isRedTurn() != humanRed) {
+            return;
+        }
         if (row == selectedRow && col == selectedCol) {
             clearSelection();
             return;
@@ -60,6 +77,9 @@ public class ChessController extends MouseAdapter {
         // 移动失败时保留选择，用户可以继续选择其他落点
         if (board.tryMove(selectedRow, selectedCol, row, col)) {
             clearSelection();
+            if (afterMove != null) {
+                afterMove.run();
+            }
         }
     }
 
