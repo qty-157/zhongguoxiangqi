@@ -18,6 +18,8 @@ public class Board {
     private boolean redDraw, blackDraw;
     private GameResult result = GameResult.ONGOING;
     private String resultReason = "";
+    // 最近一次 tryMove 失败的原因，供界面提示；成功落子后清空
+    private String lastMoveError = "";
 
     public Board() {
         reset();
@@ -42,6 +44,7 @@ public class Board {
         redDraw = blackDraw = false;
         result = GameResult.ONGOING;
         resultReason = "";
+        lastMoveError = "";
     }
 
     private void init() {
@@ -92,6 +95,9 @@ public class Board {
     public GameResult getResult() { return result; }
     public String getResultReason() { return resultReason; }
 
+    /** 最近一次走棋失败的具体原因；成功落子或重开一局后为空串。 */
+    public String getLastMoveError() { return lastMoveError; }
+
     /** 胜方是否红方；和棋或未结束返回 null。 */
     public Boolean getWinnerIsRed() {
         return result == GameResult.RED_WIN ? Boolean.TRUE
@@ -109,28 +115,58 @@ public class Board {
     // ---------- 走棋：成功才换手、写历史、判将军与终局 ----------
 
     public boolean tryMove(int fr, int fc, int tr, int tc) {
-        if (isGameOver() || !isInside(fr, fc) || !isInside(tr, tc) || (fr == tr && fc == tc)) {
-            return false;
+        if (isGameOver()) {
+            return failMove("对局已结束，请重开一局");
+        }
+        if (!isInside(fr, fc) || !isInside(tr, tc) || (fr == tr && fc == tc)) {
+            return failMove("坐标不合法");
         }
         Piece piece = pieces[fr][fc];
-        if (piece == null || piece.isRed() != redTurn) {
-            return false;
+        if (piece == null) {
+            return failMove("起点没有棋子");
+        }
+        if (piece.isRed() != redTurn) {
+            return failMove("现在轮到" + (redTurn ? "红方" : "黑方") + "走棋");
         }
         Piece target = pieces[tr][tc];
-        if (target != null && (target.isRed() == piece.isRed() || target instanceof GeneralPiece)) {
-            return false;
+        if (target != null && target.isRed() == piece.isRed()) {
+            return failMove("不能吃自己的棋子");
         }
-        if (!piece.canMove(this, fr, fc, tr, tc) || !isSafeAfter(fr, fc, tr, tc, piece.isRed())) {
-            return false;
+        if (target instanceof GeneralPiece) {
+            return failMove("不能直接吃将帅");
+        }
+        if (!piece.canMove(this, fr, fc, tr, tc)) {
+            return failMove(illegalReason(piece));
+        }
+        if (!isSafeAfter(fr, fc, tr, tc, piece.isRed())) {
+            return failMove("不能送将或将帅照面");
         }
 
         pieces[fr][fc] = null;
         pieces[tr][tc] = piece;
         history.add(new MoveRecord(piece, target, fr, fc, tr, tc));
         redTurn = !piece.isRed();
+        lastMoveError = "";
         refreshCheck();
         checkEnd(piece.isRed());
         return true;
+    }
+
+    /** 统一记录失败原因，返回 false 便于 tryMove 直接 return。 */
+    private boolean failMove(String reason) {
+        lastMoveError = reason;
+        return false;
+    }
+
+    /** 按棋子类型给出走法被拒的具体原因。 */
+    private static String illegalReason(Piece piece) {
+        if (piece instanceof HorsePiece) return "马走日，且不能蹩马腿";
+        if (piece instanceof ElephantPiece) return "象走田，不能塞象眼或过河";
+        if (piece instanceof CannonPiece) return "炮吃子需隔一个炮架，不吃子只能走直线";
+        if (piece instanceof RookPiece) return "车只能走直线，且中间不能有子";
+        if (piece instanceof AdvisorPiece) return "士只能在九宫内斜走一步";
+        if (piece instanceof GeneralPiece) return "将帅只能在九宫内直走一步";
+        return "兵卒过河前只能直进，过河后可横走，不能后退";
     }
 
     /** 试走一步后 side 一方的将帅是否安全；无论结果都还原棋盘。 */
@@ -214,6 +250,24 @@ public class Board {
         Board copy = new Board(pieces);
         copy.redTurn = redTurn;
         return copy;
+    }
+
+    // ---------- 悔棋 ----------
+
+    /** 撤销最后一步并回到该方行棋；无历史时返回 false，当前对局不变。 */
+    public boolean undo() {
+        if (history.isEmpty()) {
+            return false;
+        }
+        MoveRecord last = history.remove(history.size() - 1);
+        pieces[last.getFromRow()][last.getFromCol()] = last.getMovedPiece();
+        pieces[last.getToRow()][last.getToCol()] = last.getCapturedPiece();
+        redTurn = last.getMovedPiece().isRed();
+        result = GameResult.ONGOING;
+        resultReason = "";
+        redDraw = blackDraw = false;
+        refreshCheck();
+        return true;
     }
 
     /** 将帅是否受攻：包含普通棋子攻击与双方将帅照面。 */
